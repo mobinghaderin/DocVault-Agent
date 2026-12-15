@@ -1,0 +1,116 @@
+# Full stack: DocVault API (Project 1), DocVault-RAG (Project 4), the agent, and Jaeger.
+#   cp .env.example .env   # add ANTHROPIC_API_KEY or OPENAI_API_KEY
+#   docker compose up --build -d --wait agent
+# Agent API http://localhost:8100/docs · traces http://localhost:16686
+services:
+  # ---- DocVault: system of record and identity provider --------------------------------
+  docvault-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: docvault
+      POSTGRES_USER: docvault
+      POSTGRES_PASSWORD: docvault
+    volumes: [docvault-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docvault -d docvault"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  docvault-migrate:
+    build: &docvault-build https://github.com/mobinghaderin/DocVault-API.git#main
+    command: ["docvault-migrate"]
+    environment: &docvault-env
+      DATABASE_URL: postgresql://docvault_app:docvault_app@docvault-db:5432/docvault
+      MIGRATION_DATABASE_URL: postgresql://docvault:docvault@docvault-db:5432/docvault
+      ADMIN_TOKEN: ${DOCVAULT_ADMIN_TOKEN:-change-me}
+    depends_on:
+      docvault-db: { condition: service_healthy }
+
+  docvault:
+    build: *docvault-build
+    environment: *docvault-env
+    ports: ["8000:8000"]
+    depends_on:
+      docvault-migrate: { condition: service_completed_successfully }
+
+  # ---- DocVault-RAG: hybrid search over the same documents ------------------------------
+  rag-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: docvault_rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag
+    volumes: [rag-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d docvault_rag"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  rag-migrate:
+    build: &rag-build https://github.com/mobinghaderin/DocVault-RAG.git#main
+    command: ["docvault-rag", "migrate"]
+    environment: &rag-env
+      DATABASE_URL: postgresql://rag_app:rag_app@rag-db:5432/docvault_rag
+      MIGRATION_DATABASE_URL: postgresql://rag:rag@rag-db:5432/docvault_rag
+      DOCVAULT_URL: http://docvault:8000
+    depends_on:
+      rag-db: { condition: service_healthy }
+
+  rag:
+    build: *rag-build
+    environment: *rag-env
+    ports: ["8090:8090"]
+    depends_on:
+      rag-migrate: { condition: service_completed_successfully }
+      docvault: { condition: service_healthy }
+
+  # ---- the agent ------------------------------------------------------------------------
+  agent-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: docvault_agent
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: agent
+    ports: ["5434:5432"]
+    volumes: [agent-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d docvault_agent"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  agent-migrate:
+    build: .
+    command: ["docvault-agent", "migrate"]
+    environment: &agent-env
+      DATABASE_URL: postgresql://agent_app:${AGENT_APP_DB_PASSWORD:-agent_app}@agent-db:5432/docvault_agent
+      MIGRATION_DATABASE_URL: postgresql://agent:agent@agent-db:5432/docvault_agent
+      DOCVAULT_URL: http://docvault:8000
+      RAG_URL: http://rag:8090
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    depends_on:
+      agent-db: { condition: service_healthy }
+
+  agent:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment: *agent-env
+    ports: ["8100:8100"]
+    depends_on:
+      agent-migrate: { condition: service_completed_successfully }
+      rag: { condition: service_healthy }
+      jaeger: { condition: service_started }
+
+  # ---- tracing UI (OTLP in, GenAI spans out) ---------------------------------------------
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["16686:16686"]
+
+volumes:
+  docvault-data:
+  rag-data:
+  agent-data:

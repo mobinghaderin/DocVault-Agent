@@ -1,0 +1,8 @@
+{
+  "title": "Information Security Policy",
+  "content": "Passwords. Passwords must be at least 14 characters long. Multi-factor authentication is required for every company account. Passwords are changed only when a compromise is suspected, not on a fixed schedule.\n\nLaptops. Laptops must never be left unattended in vehicles. Outside the EU, all traffic must go through the company VPN.\n\nIncidents. Report suspected incidents to security@example.com immediately.",
+  "tags": [
+    "policy",
+    "security"
+  ]
+}

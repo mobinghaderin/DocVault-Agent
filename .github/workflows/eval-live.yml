@@ -1,0 +1,43 @@
+name: Live agent eval
+
+# Runs the trajectory evals against a real model. Needs an ANTHROPIC_API_KEY (or
+# OPENAI_API_KEY) repository secret. Manual only: every run costs money.
+on:
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: Runs per scenario (pass^k needs k > 1)
+        default: "3"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: docvault_agent
+          POSTGRES_USER: agent
+          POSTGRES_PASSWORD: agent
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agent -d docvault_agent"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      BUDGET_USD_PER_DAY: "10"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run docvault-agent migrate
+      - run: uv run docvault-agent eval --live --repeats "${{ inputs.repeats }}" --out .data/eval
+      - if: always()
+        run: cat .data/eval/live-*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-eval
+          path: .data/eval/

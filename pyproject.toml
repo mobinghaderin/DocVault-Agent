@@ -1,0 +1,53 @@
+[project]
+name = "docvault-agent"
+version = "0.1.0"
+description = "Durable, human-supervised AI agent over DocVault: plan-and-act tool loop, Postgres checkpoints, approval gates for side effects, long-term memory, guardrails, OpenTelemetry tracing and trajectory evals."
+readme = "README.md"
+authors = [{ name = "mobinghaderin" }]
+requires-python = ">=3.12"
+dependencies = [
+    "asyncpg>=0.32.0",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
+    "llm-gateway",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "pydantic-settings>=2.16.4",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[project.scripts]
+docvault-agent = "docvault_agent.cli:main"
+
+[tool.uv.sources]
+# Project 3: provider-agnostic LLM gateway (fallbacks, retries, caching, cost, budgets).
+llm-gateway = { git = "https://github.com/mobinghaderin/LLM-Gateway", rev = "55521112268d9fe521890f304ab6d6a77c2d1072" }
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "asgi-lifespan>=2.1.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]

@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: docvault_agent_test
+          POSTGRES_USER: agent
+          POSTGRES_PASSWORD: agent
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agent -d docvault_agent_test"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      # Real Postgres; DocVault, DocVault-RAG and the LLM are offline fakes.
+      - run: uv run pytest -v
+      - name: Offline trajectory evals
+        env:
+          DATABASE_URL: postgresql://agent_app:agent_app@localhost:5434/docvault_agent_test
+          MIGRATION_DATABASE_URL: postgresql://agent:agent@localhost:5434/docvault_agent_test
+        run: |
+          uv run docvault-agent eval --out .data/eval
+          cat .data/eval/offline-*.md >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start DocVault + DocVault-RAG + agent + Jaeger
+        run: docker compose up --build -d --wait agent
+      - name: End-to-end walkthrough
+        run: ./scripts/demo.sh
+      - if: always()
+        run: docker compose logs agent
+      - if: always()
+        run: docker compose down -v
