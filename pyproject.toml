@@ -22,7 +22,7 @@ docvault-agent = "docvault_agent.cli:main"
 
 [tool.uv.sources]
 # Project 3: provider-agnostic LLM gateway (fallbacks, retries, caching, cost, budgets).
-llm-gateway = { git = "https://github.com/mobinghaderin/LLM-Gateway", rev = "55521112268d9fe521890f304ab6d6a77c2d1072" }
+llm-gateway = { git = "https://github.com/mobinghaderin/LLM-Gateway", rev = "9cc821a2220fe143afcea8c613c551318c637622" }
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]
